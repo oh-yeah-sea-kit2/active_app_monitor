@@ -95,26 +95,33 @@ class ActivityRecordingService {
   }
 
   Future<List<ActivityRecord>> getActivitiesByDateRange(
-      DateTime start, DateTime end) async {
-    final activities = <ActivityRecord>[];
+      DateTime start, DateTime end) {
+    return streamActivitiesByDateRange(start, end).toList();
+  }
 
-    // 開始日から終了日までの各日のデータを取得
-    for (var date = start;
-        date.isBefore(end) || date.isAtSameMomentAs(end);
+  // Reports select calendar dates. Consume one month at a time rather than
+  // retaining a second list containing every activity in a multi-year range.
+  Stream<ActivityRecord> streamActivitiesByDateRange(
+      DateTime start, DateTime end) async* {
+    if (start.isAfter(end)) return;
+    final startDay = DateTime(start.year, start.month, start.day);
+    final endDay = DateTime(end.year, end.month, end.day);
+    final endMonth = DateTime(end.year, end.month);
+    for (var date = DateTime(start.year, start.month);
+        !date.isAfter(endMonth);
         date = DateTime(date.year, date.month + 1)) {
       final monthlyActivity = await getMonthlyActivity(date.year, date.month);
       if (monthlyActivity != null) {
-        // その月の記録から指定範囲内のものだけを抽出
-        final filteredRecords = monthlyActivity.records
-            .where((daily) =>
-                !daily.date.isBefore(start) && !daily.date.isAfter(end))
-            .expand((daily) => daily.activities)
-            .toList();
-
-        activities.addAll(filteredRecords);
+        for (final daily in monthlyActivity.records) {
+          final day =
+              DateTime(daily.date.year, daily.date.month, daily.date.day);
+          if (!day.isBefore(startDay) && !day.isAfter(endDay)) {
+            for (final activity in daily.activities) {
+              yield activity;
+            }
+          }
+        }
       }
     }
-
-    return activities;
   }
 }

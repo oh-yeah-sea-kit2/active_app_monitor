@@ -1,0 +1,19 @@
+[[delete]]
+path = "tmp/issue-5"
+min_age_days = 7
+note = "Issue #5 の合成データ計測JSONと検査ログ。tool/data_performance_test.dart で再生成可能"
+
+[[delete]]
+path = "build/test_cache"
+min_age_days = 7
+note = "Flutter 単体テストのコンパイルキャッシュ。scripts/check.sh で再生成可能"
+
+[[delete]]
+path = "build/unit_test_assets"
+min_age_days = 7
+note = "Flutter 単体テスト向けの素材コピー。元の素材は assets/ に保持する"
+
+[[delete]]
+path = "build/native_assets"
+min_age_days = 7
+note = "Flutter 単体テストで生成したネイティブ素材の索引。検査時に再生成可能"
