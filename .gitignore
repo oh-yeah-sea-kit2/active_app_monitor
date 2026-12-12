@@ -43,3 +43,8 @@ app.*.map.json
 /android/app/release
 
 ActiveAppMonitor.zip
+
+# SDK links and disposable validation output
+.fvm/
+tmp/
+coverage/
