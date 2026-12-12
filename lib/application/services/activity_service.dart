@@ -114,15 +114,14 @@ class ActivityService {
 
   Future<WorkDurationResult> getWorkDurationsByDateRange(
       DateTime start, DateTime end) async {
-    final activities =
-        await recordingService.getActivitiesByDateRange(start, end);
+    final activities = recordingService.streamActivitiesByDateRange(start, end);
     final settings = await settingsRepository.getSettings();
 
     final Map<String, Duration> appDurations = {};
     final Map<String, Duration> domainDurations = {};
     final Map<String, Duration> allAppDurations = {};
 
-    for (var activity in activities) {
+    await for (final activity in activities) {
       final duration = activity.endTime.difference(activity.startTime);
 
       if (_isTargetActivity(activity, settings)) {
