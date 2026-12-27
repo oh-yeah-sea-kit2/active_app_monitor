@@ -54,20 +54,28 @@ class FakeActivityRepository implements ActivityRepository {
   String app = 'Code';
   String url = 'Not active';
   bool active = true;
+  Object? chromeError;
   @override
   Future<String> getActiveApp() async => app;
   @override
-  Future<String> getChromeURL() async => url;
+  Future<String> getChromeURL() async {
+    if (chromeError != null) throw chromeError!;
+    return url;
+  }
   @override
   Future<bool> getUserActivity() async => active;
 }
 
 class MemorySettingsRepository implements SettingsRepository {
   MonitorSettings settings = MonitorSettings.defaultSettings();
+  Object? loadError;
   final Directory directory;
   MemorySettingsRepository(this.directory);
   @override
-  Future<MonitorSettings> getSettings() async => settings;
+  Future<MonitorSettings> getSettings() async {
+    if (loadError != null) throw loadError!;
+    return settings;
+  }
   @override
   Future<void> saveSettings(MonitorSettings value) async => settings = value;
   @override

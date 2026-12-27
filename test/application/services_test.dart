@@ -4,6 +4,7 @@ import 'package:active_app_monitor/application/services/activity_recording_servi
 import 'package:active_app_monitor/application/services/activity_service.dart';
 import 'package:active_app_monitor/domain/entities/daily_activity.dart';
 import 'package:active_app_monitor/domain/entities/monthly_activity.dart';
+import 'package:active_app_monitor/domain/entities/activity_error.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fixtures.dart';
@@ -56,7 +57,8 @@ void main() {
     await recording.startNewActivity('Code', null, true);
     source.saveError = const FileSystemException('test failure');
     await expectLater(recording.startNewActivity('iTerm2', null, true),
-        throwsA(isA<FileSystemException>()));
+        throwsA(isA<ActivityError>()
+            .having((e) => e.type, 'type', ErrorType.fileAccess)));
     source.saveError = null;
     await recording.startNewActivity('iTerm2', null, true);
     expect(source.saved.last.appName, 'Code');
@@ -126,6 +128,89 @@ void main() {
             ]),
       ]);
     }
+
+    test('ChromeのURL取得に失敗しても他アプリの記録と集計を続ける', () async {
+      const error = ActivityError(
+        message: 'ChromeのURLを取得できませんでした。',
+        type: ErrorType.permissionDenied,
+      );
+      repository
+        ..active = true
+        ..chromeError = error;
+      final now = DateTime.now();
+      seed(DateTime(now.year, now.month, now.day));
+
+      final activity = await service.getCurrentActivity();
+      expect(activity.chromeUrl, '');
+      expect(activity.chromeUrlError, same(error));
+      expect(activity.todayWorkDuration, const Duration(minutes: 65));
+      expect(source.saved.single.appName, 'Code');
+      repository.app = 'Slack';
+      await service.getCurrentActivity();
+      expect(source.saved.last.appName, 'Code');
+      expect(source.saved.last.details, isNot(contains('open_url')));
+
+      repository.chromeError = null;
+      expect((await service.getCurrentActivity()).chromeUrlError, isNull);
+      await service.dispose();
+    });
+
+    test('URL取得失敗時もChromeのURLを空文字で保存し監視対象に数えない', () async {
+      repository
+        ..app = 'Google Chrome'
+        ..active = true
+        ..chromeError = const ActivityError(
+          message: 'ChromeのURLを取得できませんでした。',
+          type: ErrorType.permissionDenied,
+        );
+      await service.getCurrentActivity();
+      expect(source.saved.single.details['open_url'], '');
+      final now = DateTime.now();
+      final day = DateTime(now.year, now.month, now.day);
+      source.months['${now.year}-${now.month}'] = MonthlyActivity(
+        year: now.year,
+        month: now.month,
+        records: [
+          DailyActivity(
+            date: day,
+            activities: [
+              record('Google Chrome', day, 10, domain: ''),
+              record('Code', day, 5),
+            ],
+          ),
+        ],
+      );
+      final activity = await service.getCurrentActivity();
+      expect(activity.todayTotalDuration, const Duration(minutes: 15));
+      expect(activity.todayWorkDuration, const Duration(minutes: 5));
+      expect(activity.appDurations.containsKey('Google Chrome'), isFalse);
+      expect(activity.chromeDomainDurations, isEmpty);
+      await service.dispose();
+    });
+
+    test('設定読込に失敗しても記録を保存しエラーを呼出元へ伝える', () async {
+      const error = ActivityError(
+        message: '設定を読み込めませんでした。',
+        type: ErrorType.dataCorruption,
+      );
+      repository.active = true;
+      settings.loadError = error;
+      await expectLater(service.getCurrentActivity(), throwsA(same(error)));
+      expect(source.saved.single.appName, 'Code');
+      repository.app = 'Slack';
+      await expectLater(service.getCurrentActivity(), throwsA(same(error)));
+      expect(source.saved.last.appName, 'Code');
+      settings.loadError = null;
+      expect((await service.getCurrentActivity()).appName, 'Slack');
+      await service.dispose();
+    });
+
+    test('URL取得のActivityError以外は隠さず呼出元へ伝える', () async {
+      final error = StateError('unexpected failure');
+      repository.chromeError = error;
+      await expectLater(service.getCurrentActivity(), throwsA(same(error)));
+      expect(source.saved, isEmpty);
+    });
 
     test('本日の全時間と監視対象・ドメイン時間を分けて集計する', () async {
       final now = DateTime.now();

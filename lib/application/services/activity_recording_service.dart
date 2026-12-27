@@ -2,32 +2,28 @@ import 'package:active_app_monitor/infrastructure/datasources/json_file_datasour
 import 'package:active_app_monitor/domain/entities/activity_record.dart';
 import 'package:active_app_monitor/domain/entities/monthly_activity.dart';
 import 'dart:async';
+import '../../infrastructure/errors/activity_error_handler.dart';
 
 class ActivityRecordingService {
   final JsonFileDataSource _dataSource;
   DateTime? _currentActivityStartTime;
-  DateTime? _lastActiveTime;
   String? _currentAppName;
   String? _currentChromeUrl;
-  bool _currentIsUserActive = true;
+  ActivityRecord? _pendingRecord;
+  bool _pendingEndsActivity = false;
 
   ActivityRecordingService(this._dataSource);
 
   Future<void> startNewActivity(
       String appName, String? chromeUrl, bool isUserActive) async {
+    // Retry the exact failed record before changing its app, time or state.
+    if (_pendingRecord != null) await _saveCurrentActivity();
     final now = DateTime.now();
 
     // 非アクティブになった時
     if (!isUserActive || appName == "No active application") {
       if (_currentActivityStartTime != null && _currentAppName != null) {
-        _lastActiveTime = now;
-        _currentIsUserActive = false;
-        await _saveCurrentActivity();
-        // アクティビティをリセット
-        _currentActivityStartTime = null;
-        _currentAppName = null;
-        _currentChromeUrl = null;
-        _lastActiveTime = null;
+        await _saveCurrentActivity(endTime: now, endsActivity: true);
       }
       return;
     }
@@ -37,10 +33,7 @@ class ActivityRecordingService {
       _currentActivityStartTime = now;
       _currentAppName = appName;
       _currentChromeUrl = chromeUrl;
-      _currentIsUserActive = true;
-      await _saveCurrentActivity();
-      // 新しいアクティビティの開始時間を設定
-      _currentActivityStartTime = now;
+      await _saveCurrentActivity(endTime: now);
       return;
     }
 
@@ -48,40 +41,47 @@ class ActivityRecordingService {
     if (_currentAppName != appName ||
         (_currentAppName == 'Google Chrome' &&
             _currentChromeUrl != chromeUrl)) {
-      _lastActiveTime = now;
-      await _saveCurrentActivity();
+      await _saveCurrentActivity(endTime: now);
       _currentActivityStartTime = now;
       _currentAppName = appName;
       _currentChromeUrl = chromeUrl;
-      _currentIsUserActive = true;
     }
   }
 
-  Future<void> _saveCurrentActivity() async {
+  Future<void> _saveCurrentActivity({
+    DateTime? endTime,
+    bool endsActivity = false,
+  }) async {
     if (_currentActivityStartTime == null || _currentAppName == null) return;
 
-    final endTime = _lastActiveTime ?? DateTime.now();
-    final details = <String, dynamic>{
-      'is_active': _currentIsUserActive,
-    };
-    // Chromeの場合はドメインを追加
-    if (_currentAppName == 'Google Chrome') {
-      if (_currentChromeUrl != null) {
-        details['open_url'] = _currentChromeUrl;
-      }
+    if (_pendingRecord == null) {
+      _pendingRecord = ActivityRecord(
+        appName: _currentAppName!,
+        startTime: _currentActivityStartTime!,
+        endTime: endTime ?? DateTime.now(),
+        details: {
+          'is_active': !endsActivity,
+          if (_currentAppName == 'Google Chrome' && _currentChromeUrl != null)
+            'open_url': _currentChromeUrl,
+        },
+      );
+      _pendingEndsActivity = endsActivity;
     }
 
-    final record = ActivityRecord(
-      appName: _currentAppName!,
-      startTime: _currentActivityStartTime!,
-      endTime: endTime,
-      details: details,
+    final record = _pendingRecord!;
+    await withActivityErrors(
+      'アクティビティを保存できませんでした。',
+      () => _dataSource.saveActivity(record, record.startTime),
     );
 
-    await _dataSource.saveActivity(record, _currentActivityStartTime!);
-
     // 保存後、新しいアクティビティの開始時間を更新
-    _currentActivityStartTime = DateTime.now();
+    _currentActivityStartTime = record.endTime;
+    _pendingRecord = null;
+    if (_pendingEndsActivity) {
+      _currentActivityStartTime = null;
+      _currentAppName = null;
+      _currentChromeUrl = null;
+    }
   }
 
   Future<MonthlyActivity?> getMonthlyActivity(int year, int month) {
@@ -89,6 +89,7 @@ class ActivityRecordingService {
   }
 
   Future<void> dispose() async {
+    if (_pendingRecord != null) await _saveCurrentActivity();
     if (_currentActivityStartTime != null && _currentAppName != null) {
       await _saveCurrentActivity();
     }

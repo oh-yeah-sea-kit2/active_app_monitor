@@ -8,6 +8,9 @@ import '../widgets/settings/add_domain_dialog.dart';
 import '../widgets/settings/settings_header.dart';
 import '../widgets/settings/monitor_app_list_item.dart';
 import '../widgets/settings/settings_file_paths.dart';
+import '../../domain/entities/activity_error.dart';
+import '../../infrastructure/errors/activity_error_handler.dart';
+import '../widgets/activity_error_view.dart';
 
 class SettingsScreen extends StatefulWidget {
   final SettingsRepository settingsRepository;
@@ -24,28 +27,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _domainController = TextEditingController();
   String? _appDirectoryPath;
   String? _activitiesDirectoryPath;
+  ActivityError? _error;
 
   @override
   void initState() {
     super.initState();
     _loadSettings();
-    _loadDirectoryPaths();
   }
 
   Future<void> _loadSettings() async {
-    final settings = await widget.settingsRepository.getSettings();
-    setState(() {
-      _settings = settings;
-    });
+    try {
+      final settings = await widget.settingsRepository.getSettings();
+      await _loadDirectoryPaths();
+      if (!mounted) return;
+      setState(() {
+        _settings = settings;
+        _error = null;
+      });
+    } on ActivityError catch (error, stack) {
+      ErrorNotificationService.logError(error, stack);
+      if (!mounted) return;
+      setState(() => _error = error);
+    }
   }
 
   Future<void> _loadDirectoryPaths() async {
     final directory = await widget.settingsRepository.getAppDirectory();
     final activitiesDir = Directory(path.join(directory.path, 'activities'));
-    if (!await activitiesDir.exists()) {
-      await activitiesDir.create(recursive: true);
-    }
+    await withActivityErrors('アクティビティの保存先を開けませんでした。', () async {
+      if (!await activitiesDir.exists()) {
+        await activitiesDir.create(recursive: true);
+      }
+    });
 
+    if (!mounted) return;
     setState(() {
       _appDirectoryPath = directory.path;
       _activitiesDirectoryPath = activitiesDir.path;
@@ -78,13 +93,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_settings == null) {
+    if (_settings == null || _error != null) {
       return Scaffold(
         appBar: AppBar(
           title: Text('監視設定'),
           backgroundColor: Colors.blue.shade100,
         ),
-        body: Center(child: CircularProgressIndicator()),
+        body: _error != null
+            ? ActivityErrorView(error: _error!, onRetry: _loadSettings)
+            : Center(child: CircularProgressIndicator()),
       );
     }
 

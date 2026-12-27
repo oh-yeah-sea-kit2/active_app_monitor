@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:path/path.dart' as path;
 import 'base_file_datasource.dart';
+import '../errors/activity_error_handler.dart';
 import 'package:active_app_monitor/domain/entities/daily_activity.dart';
 import 'package:active_app_monitor/domain/entities/monthly_activity.dart';
 import 'package:active_app_monitor/domain/entities/activity_record.dart';
@@ -30,7 +31,8 @@ class JsonFileDataSource extends BaseFileDataSource {
   }
 
   Future<void> saveActivity(ActivityRecord record, DateTime date) {
-    final save = _saveQueue.then((_) => _saveActivity(record, date));
+    final save = _saveQueue.then((_) => withActivityErrors(
+        'アクティビティを保存できませんでした。', () => _saveActivity(record, date)));
     // The caller still receives the failure, while later writes can recover.
     _saveQueue = save.then<void>((_) {}, onError: (Object error) {});
     return save;
@@ -88,20 +90,24 @@ class JsonFileDataSource extends BaseFileDataSource {
     return true;
   }
 
-  Future<MonthlyActivity?> getMonthlyActivity(int year, int month) async {
-    final file = await _getMonthlyFile(year, month);
-    final stat = await file.stat();
-    final cached = _cache.remove(file.path);
-    if (stat.type == FileSystemEntityType.notFound) return null;
-    if (cached != null && cached.matches(stat)) {
-      _cache[file.path] = cached;
-      return _copyMonth(cached.activity);
-    }
-    // Parse failures propagate and are never cached as an empty month.
-    final monthly =
-        MonthlyActivity.fromJson(json.decode(await _readFile(file)));
-    return _remember(file.path, monthly, stat);
-  }
+  Future<MonthlyActivity?> getMonthlyActivity(int year, int month) =>
+      withActivityErrors('アクティビティを読み込めませんでした。', () async {
+        final file = await _getMonthlyFile(year, month);
+        final stat = await file.stat();
+        final cached = _cache.remove(file.path);
+        if (stat.type == FileSystemEntityType.notFound) return null;
+        if (cached != null && cached.matches(stat)) {
+          _cache[file.path] = cached;
+          return _copyMonth(cached.activity);
+        }
+        // Parse failures propagate and are never cached as an empty month.
+        final contents = await _readFile(file);
+        final monthly = decodeActivityData(
+          () => MonthlyActivity.fromJson(json.decode(contents)),
+          'アクティビティを読み込めませんでした。',
+        );
+        return _remember(file.path, monthly, stat);
+      });
 
   MonthlyActivity _remember(
       String key, MonthlyActivity monthly, FileStat stat) {

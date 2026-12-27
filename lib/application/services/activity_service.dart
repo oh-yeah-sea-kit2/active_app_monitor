@@ -1,4 +1,5 @@
 import '../../domain/entities/activity_record.dart';
+import '../../domain/entities/activity_error.dart';
 import '../../domain/entities/app_activity.dart';
 import '../../domain/repositories/activity_repository.dart';
 import '../services/activity_recording_service.dart';
@@ -15,12 +16,18 @@ class ActivityService {
 
   Future<AppActivity> getCurrentActivity() async {
     final appName = await repository.getActiveApp();
-    final chromeUrl = await repository.getChromeURL();
+    String chromeUrl;
+    ActivityError? chromeUrlError;
+    try {
+      chromeUrl = await repository.getChromeURL();
+    } on ActivityError catch (error) {
+      chromeUrl = '';
+      chromeUrlError = error;
+    }
     final isUserActive = await repository.getUserActivity();
-    final settings = await settingsRepository.getSettings();
-
     await recordingService.startNewActivity(
         appName, chromeUrl != 'Not active' ? chromeUrl : null, isUserActive);
+    final settings = await settingsRepository.getSettings();
 
     // 本日の作業時間を取得
     final now = DateTime.now();
@@ -81,6 +88,7 @@ class ActivityService {
     return AppActivity(
       appName: appName,
       chromeUrl: chromeUrl,
+      chromeUrlError: chromeUrlError,
       isUserActive: isUserActive,
       timestamp: DateTime.now(),
       todayWorkDuration: todayWorkDuration,

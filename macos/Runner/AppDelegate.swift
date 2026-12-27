@@ -26,10 +26,21 @@ class AppDelegate: FlutterAppDelegate {
                     result("No active application")
                 }
             case "getChromeURL":
-                result(self.getActiveChromeTabURL())
+                do {
+                    result(try self.getActiveChromeTabURL())
+                } catch let error as NSError {
+                    result(FlutterError(
+                        code: error.code == -1743 ? "CHROME_PERMISSION_DENIED" : "CHROME_URL_FAILED",
+                        message: "Chrome URL could not be read",
+                        details: nil))
+                }
             case "getLastActivity":
                 let timeInterval = -self.lastUserActivity.timeIntervalSinceNow
                 result(timeInterval)
+            case "logActivityError":
+                let category = call.arguments as! String
+                NSLog("ActivityError: %@", category)
+                result(nil)
             default:
                 result(FlutterMethodNotImplemented)
             }
@@ -68,7 +79,10 @@ class AppDelegate: FlutterAppDelegate {
         return host
     }
 
-    private func getActiveChromeTabURL() -> String {
+    private func getActiveChromeTabURL() throws -> String {
+        guard NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") != nil else {
+            return ""
+        }
         let script = """
         tell application "Google Chrome"
             get URL of active tab of first window
@@ -83,20 +97,22 @@ class AppDelegate: FlutterAppDelegate {
         task.standardOutput = pipe
         task.standardError = pipe
         
-        do {
-            try task.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            if let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) {
-                if !output.isEmpty && !output.contains("error") {
-                    // URLからドメインを抽出
-                    return extractDomain(from: output)
-                }
+        try task.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if task.terminationStatus != 0 {
+            // A closed Chrome window is a normal absence of a URL. Permission
+            // denial must reach Flutter rather than looking like an empty URL.
+            if output.contains("(-1728)") || output.contains("(-600)") || output.contains("(-1719)") {
+                return ""
             }
-        } catch {
-            print("Error executing script: \(error)")
+            throw NSError(domain: "ChromeAutomation",
+                          code: output.contains("(-1743)") ? -1743 : Int(task.terminationStatus),
+                          userInfo: nil)
         }
-        
-        return ""
+
+        return extractDomain(from: output)
     }
 
     // Secure Restorable Stateをサポートすることを明示

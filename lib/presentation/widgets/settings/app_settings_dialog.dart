@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../domain/entities/monitor_settings.dart';
 import '../../../domain/repositories/settings_repository.dart';
+import '../../../domain/entities/activity_error.dart';
+import '../activity_error_view.dart';
 
 class AppSettingsDialog extends StatelessWidget {
   final AppMonitorSetting? app;
@@ -21,6 +23,7 @@ class AppSettingsDialog extends StatelessWidget {
     final isNewApp = app == null;
     final appNameController = TextEditingController(text: app?.name ?? '');
     final selectedApp = ValueNotifier<String?>(null);
+    var usedAppsFuture = isNewApp ? settingsRepository.getUsedAppNames() : null;
 
     return StatefulBuilder(
       builder: (context, setState) => AlertDialog(
@@ -30,8 +33,21 @@ class AppSettingsDialog extends StatelessWidget {
           children: [
             if (isNewApp) ...[
               FutureBuilder<Set<String>>(
-                future: settingsRepository.getUsedAppNames(),
+                future: usedAppsFuture,
                 builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    final error = snapshot.error as ActivityError;
+                    ErrorNotificationService.logError(
+                      error,
+                      snapshot.stackTrace!,
+                    );
+                    return ActivityErrorView(
+                      error: error,
+                      onRetry: () => setState(() {
+                        usedAppsFuture = settingsRepository.getUsedAppNames();
+                      }),
+                    );
+                  }
                   if (!snapshot.hasData) {
                     return CircularProgressIndicator();
                   }
@@ -89,7 +105,7 @@ class AppSettingsDialog extends StatelessWidget {
             child: Text('キャンセル'),
           ),
           TextButton(
-            onPressed: () async {
+            onPressed: () => ErrorNotificationService.run(context, () async {
               if (appNameController.text.isNotEmpty) {
                 if (isNewApp) {
                   if (settings.isTargetApp(appNameController.text)) {
@@ -106,9 +122,9 @@ class AppSettingsDialog extends StatelessWidget {
                   await settingsRepository.saveSettings(newSettings);
                 }
                 await onSettingsChanged();
-                Navigator.pop(context);
+                if (context.mounted) Navigator.pop(context);
               }
-            },
+            }),
             child: Text(isNewApp ? '追加' : '保存'),
           ),
         ],

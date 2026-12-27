@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../domain/entities/monitor_settings.dart';
 import '../../../domain/repositories/settings_repository.dart';
 import 'chrome_domain_settings.dart';
+import '../activity_error_view.dart';
 
 class MonitorAppListItem extends StatelessWidget {
   final AppMonitorSetting app;
@@ -25,9 +26,7 @@ class MonitorAppListItem extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       margin: EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: ExpansionTile(
         initiallyExpanded: app.name == 'Google Chrome',
         title: Text(
@@ -72,19 +71,18 @@ class MonitorAppListItem extends StatelessWidget {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(
-              '削除',
-              style: TextStyle(color: Colors.red),
-            ),
+            child: Text('削除', style: TextStyle(color: Colors.red)),
           ),
         ],
       ),
     );
 
-    if (confirmed == true) {
-      final newSettings = settings.removeApp(app.name);
-      await settingsRepository.saveSettings(newSettings);
-      await onSettingsChanged();
+    if (confirmed == true && context.mounted) {
+      await ErrorNotificationService.run(context, () async {
+        final newSettings = settings.removeApp(app.name);
+        await settingsRepository.saveSettings(newSettings);
+        await onSettingsChanged();
+      });
     }
   }
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../domain/entities/monitor_settings.dart';
 import '../../../domain/repositories/settings_repository.dart';
+import '../../../domain/entities/activity_error.dart';
+import '../activity_error_view.dart';
 
 class AddDomainDialog extends StatelessWidget {
   final TextEditingController domainController;
@@ -19,6 +21,7 @@ class AddDomainDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selectedDomain = ValueNotifier<String?>(null);
+    var usedDomainsFuture = settingsRepository.getUsedDomains();
 
     return StatefulBuilder(
       builder: (context, setState) => AlertDialog(
@@ -27,8 +30,21 @@ class AddDomainDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             FutureBuilder<Set<String>>(
-              future: settingsRepository.getUsedDomains(),
+              future: usedDomainsFuture,
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  final error = snapshot.error as ActivityError;
+                  ErrorNotificationService.logError(
+                    error,
+                    snapshot.stackTrace!,
+                  );
+                  return ActivityErrorView(
+                    error: error,
+                    onRetry: () => setState(() {
+                      usedDomainsFuture = settingsRepository.getUsedDomains();
+                    }),
+                  );
+                }
                 if (!snapshot.hasData) {
                   return CircularProgressIndicator();
                 }
@@ -85,7 +101,7 @@ class AddDomainDialog extends StatelessWidget {
             child: Text('キャンセル'),
           ),
           TextButton(
-            onPressed: () async {
+            onPressed: () => ErrorNotificationService.run(context, () async {
               if (domainController.text.isNotEmpty) {
                 final chromeApp = settings.targetApps
                     .firstWhere((app) => app.name == 'Google Chrome');
@@ -109,10 +125,12 @@ class AddDomainDialog extends StatelessWidget {
                 final newSettings = settings.updateApp(updatedApp);
                 await settingsRepository.saveSettings(newSettings);
                 await onSettingsChanged();
-                domainController.clear();
-                Navigator.pop(context);
+                if (context.mounted) {
+                  domainController.clear();
+                  Navigator.pop(context);
+                }
               }
-            },
+            }),
             child: Text('追加'),
           ),
         ],

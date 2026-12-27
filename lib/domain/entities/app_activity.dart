@@ -1,6 +1,9 @@
+import 'activity_error.dart';
+
 class AppActivity {
   final String appName;
   final String chromeUrl;
+  final ActivityError? chromeUrlError;
   final bool isUserActive;
   final DateTime timestamp;
   final Duration? todayWorkDuration;
@@ -12,6 +15,7 @@ class AppActivity {
   AppActivity({
     required this.appName,
     required this.chromeUrl,
+    this.chromeUrlError,
     required this.isUserActive,
     required this.timestamp,
     this.todayWorkDuration,
