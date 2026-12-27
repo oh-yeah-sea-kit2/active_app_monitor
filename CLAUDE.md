@@ -16,15 +16,27 @@ flutter run -d macos
 ```
 
 ### リリースビルド
+リポジトリのルートから、2台目のMacで実行します。Flutterの版は `.fvmrc` に従います。
+
 ```bash
-./release_build.sh
+mac2 run -d "$PWD" -o ActiveAppMonitor.zip -- './release_build.sh'
 ```
 
 このスクリプトは以下を実行します：
-1. `flutter clean`
-2. `flutter build macos --release`
-3. コード署名の検証
-4. 配布用のzipファイルを作成
+1. `fvm flutter clean`
+2. `fvm flutter build macos --release`
+3. `codesign -v` による既存のコード署名の検証
+4. リポジトリのルートに `ActiveAppMonitor.zip` を作成
+
+各処理が失敗した時点で停止します。Developer ID署名・公証・公開は行いません。
+
+### ローカル検査
+```bash
+mac2 run -d "$PWD" -- 'CHECK_STAGE=commit ./scripts/check.sh'
+mac2 run -d "$PWD" -o coverage/lcov.info -- 'CHECK_STAGE=push ./scripts/check.sh'
+```
+
+commit段は配布スクリプトの回帰テストだけを実行し、実ビルドは行いません。push段と段指定なしでは、回帰テストに加えて既存の依存解決・解析・Flutter全テストを実行します。
 
 ### バージョン管理
 ```bash

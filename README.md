@@ -38,13 +38,25 @@ flutter run -d macos
 
 ## build
 
-```sh
-flutter build macos --release
-codesign -v "build/macos/Build/Products/Release/Active App Monitor.app"
+リポジトリのルートから、2台目のMacで配布用ZIPを作ります。Flutterの版は `.fvmrc` に従います。
 
-open build/macos/Build/Products/Release/
-ditto -c -k --keepParent "build/macos/Build/Products/Release/Active App Monitor.app" "ActiveAppMonitor.zip"
+```sh
+mac2 run -d "$PWD" -o ActiveAppMonitor.zip -- './release_build.sh'
 ```
+
+`release_build.sh` は `fvm flutter clean` → `fvm flutter build macos --release` → `codesign -v` → `ditto` の順で実行します。どの処理も失敗した時点で停止します。成功すると、リポジトリのルートに `ActiveAppMonitor.zip` が作られます。署名の検証だけを行い、Developer ID署名・公証・公開は行いません。
+
+## ローカル検査
+
+```sh
+# 配布スクリプトの回帰テスト（模擬コマンドを使い、実ビルドは行わない）
+mac2 run -d "$PWD" -- 'CHECK_STAGE=commit ./scripts/check.sh'
+
+# 既存の依存解決・解析・Flutter全テストを含む検査
+mac2 run -d "$PWD" -o coverage/lcov.info -- 'CHECK_STAGE=push ./scripts/check.sh'
+```
+
+`CHECK_STAGE` を省略した場合も全検査を実行します。配布スクリプトの回帰テストは、成功時の実行順・引数と、各処理の失敗時に後続が実行されないこと、終了コードの伝播を確認します。
 
 ## バージョンを上げる
 
