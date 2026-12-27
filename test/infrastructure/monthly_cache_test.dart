@@ -4,6 +4,7 @@ import 'package:active_app_monitor/application/services/activity_recording_servi
 import 'package:active_app_monitor/domain/entities/daily_activity.dart';
 import 'package:active_app_monitor/domain/entities/monthly_activity.dart';
 import 'package:active_app_monitor/infrastructure/datasources/json_file_datasource.dart';
+import 'package:active_app_monitor/domain/entities/activity_error.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../support/fixtures.dart';
 
@@ -148,7 +149,8 @@ void main() {
     final obstacle = await Directory('${file.path}.tmp').create();
     final day = DateTime(2026, 1, 2);
     await expectLater(source.saveActivity(record('Failed', day, 5), day),
-        throwsA(isA<FileSystemException>()));
+        throwsA(isA<ActivityError>()
+            .having((e) => e.type, 'type', ErrorType.fileAccess)));
     expect(await file.readAsString(), before);
     expect((await source.getMonthlyActivity(2026, 1))!.records.length, 1);
     await obstacle.delete();
@@ -167,11 +169,13 @@ void main() {
     await source.getMonthlyActivity(2026, 1);
     await file.writeAsString('{invalid');
     await expectLater(
-        source.getMonthlyActivity(2026, 1), throwsFormatException);
+        source.getMonthlyActivity(2026, 1), throwsA(isA<ActivityError>()
+            .having((e) => e.type, 'type', ErrorType.dataCorruption)));
     await expectLater(
         source.saveActivity(
             record('Never written', DateTime(2026), 5), DateTime(2026)),
-        throwsFormatException);
+        throwsA(isA<ActivityError>()
+            .having((e) => e.type, 'type', ErrorType.dataCorruption)));
     expect(await file.readAsString(), '{invalid');
     await seed(1, app: 'Repaired');
     expect(

@@ -5,6 +5,7 @@ import 'package:active_app_monitor/infrastructure/datasources/platform_channel_d
 import 'package:active_app_monitor/infrastructure/repositories/activity_repository_impl.dart';
 import 'package:active_app_monitor/infrastructure/repositories/settings_repository_impl.dart';
 import 'package:flutter/services.dart';
+import 'package:active_app_monitor/domain/entities/activity_error.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../support/fixtures.dart';
 
@@ -32,7 +33,9 @@ void main() {
   test('設定JSONが壊れていても原本を上書きしない', () async {
     final file = File('${directory.path}/settings.json');
     await file.writeAsString('{invalid');
-    await settings.getSettings();
+    await expectLater(settings.getSettings(),
+        throwsA(isA<ActivityError>()
+            .having((e) => e.type, 'type', ErrorType.dataCorruption)));
     expect(await file.readAsString(), '{invalid');
   });
   test('未保存月はnull、日・月・年の別ファイルに記録を保存する', () async {
@@ -90,11 +93,13 @@ void main() {
     final file = File('${directory.path}/activities/2026_01.json');
     await file.writeAsString('{invalid');
     await expectLater(
-        activities.getMonthlyActivity(2026, 1), throwsFormatException);
+        activities.getMonthlyActivity(2026, 1), throwsA(isA<ActivityError>()
+            .having((e) => e.type, 'type', ErrorType.dataCorruption)));
     await expectLater(
         activities.saveActivity(
             record('Code', DateTime(2026), 1), DateTime(2026)),
-        throwsFormatException);
+        throwsA(isA<ActivityError>()
+            .having((e) => e.type, 'type', ErrorType.dataCorruption)));
     expect(await file.readAsString(), '{invalid');
   });
   test('設定リポジトリは設定・保存先・過去3か月のアプリとドメインを返す', () async {
@@ -149,11 +154,11 @@ void main() {
           PlatformChannelDataSource.platform,
           (_) async =>
               throw PlatformException(code: 'test', message: 'unavailable'));
-      expect(
-          await source.getActiveApp(), 'Failed to get active app: unavailable');
-      expect(
-          await source.getChromeURL(), 'Failed to get Chrome URL: unavailable');
-      expect(await source.getLastActivity(), 0.0);
+      final failure = throwsA(isA<ActivityError>()
+          .having((e) => e.type, 'type', ErrorType.unknown));
+      await expectLater(source.getActiveApp(), failure);
+      await expectLater(source.getChromeURL(), failure);
+      await expectLater(source.getLastActivity(), failure);
     });
     test('リポジトリは180秒未満だけを操作中と判定する', () async {
       var seconds = 179.9;

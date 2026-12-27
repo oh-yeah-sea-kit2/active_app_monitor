@@ -3,6 +3,8 @@ import '../../application/services/activity_service.dart';
 import '../../domain/entities/app_activity.dart';
 import '../../presentation/widgets/activity_chart_image.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../domain/entities/activity_error.dart';
+import '../widgets/activity_error_view.dart';
 
 class WorkDurationReportScreen extends StatefulWidget {
   final ActivityService activityService;
@@ -22,6 +24,7 @@ class _WorkDurationReportScreenState extends State<WorkDurationReportScreen> {
   Map<String, Duration> _domainDurations = {};
   Map<String, Duration> _allAppDurations = {};
   bool _isLoading = false;
+  ActivityError? _error;
 
   @override
   void initState() {
@@ -32,19 +35,31 @@ class _WorkDurationReportScreenState extends State<WorkDurationReportScreen> {
   Future<void> _loadData() async {
     setState(() {
       _isLoading = true;
+      _error = null;
     });
 
-    final result = await widget.activityService.getWorkDurationsByDateRange(
-      _startDate,
-      _endDate,
-    );
+    try {
+      final result = await widget.activityService.getWorkDurationsByDateRange(
+        _startDate,
+        _endDate,
+      );
 
-    setState(() {
-      _appDurations = result.appDurations;
-      _domainDurations = result.domainDurations;
-      _allAppDurations = result.allAppDurations;
-      _isLoading = false;
-    });
+      if (!mounted) return;
+      setState(() {
+        _appDurations = result.appDurations;
+        _domainDurations = result.domainDurations;
+        _allAppDurations = result.allAppDurations;
+        _isLoading = false;
+        _error = null;
+      });
+    } on ActivityError catch (error, stack) {
+      ErrorNotificationService.logError(error, stack);
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _error = error;
+      });
+    }
   }
 
   Future<void> _selectDateRange() async {
@@ -69,7 +84,7 @@ class _WorkDurationReportScreenState extends State<WorkDurationReportScreen> {
       },
     );
 
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() {
         _startDate = picked.start;
         _endDate = picked.end;
@@ -97,7 +112,9 @@ class _WorkDurationReportScreenState extends State<WorkDurationReportScreen> {
         backgroundColor: Colors.blue.shade100,
         actions: [
           TextButton.icon(
-            onPressed: () => _shareToTwitter(totalWorkDuration, totalDuration),
+            onPressed: _error != null || _isLoading
+                ? null
+                : () => _shareToTwitter(totalWorkDuration, totalDuration),
             icon: Icon(
               Icons.share,
               color: Colors.blue,
@@ -184,7 +201,9 @@ class _WorkDurationReportScreenState extends State<WorkDurationReportScreen> {
                               ),
                             ),
                             Text(
-                              _formatDuration(totalWorkDuration),
+                              _error != null
+                                  ? '取得できませんでした'
+                                  : _formatDuration(totalWorkDuration),
                               style: TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.bold,
@@ -204,7 +223,9 @@ class _WorkDurationReportScreenState extends State<WorkDurationReportScreen> {
                               ),
                             ),
                             Text(
-                              _formatDuration(totalDuration),
+                              _error != null
+                                  ? '取得できませんでした'
+                                  : _formatDuration(totalDuration),
                               style: TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.bold,
@@ -220,10 +241,12 @@ class _WorkDurationReportScreenState extends State<WorkDurationReportScreen> {
               ],
             ),
           ),
-          if (_isLoading)
+          if (_error != null)
             Expanded(
-              child: Center(child: CircularProgressIndicator()),
+              child: ActivityErrorView(error: _error!, onRetry: _loadData),
             )
+          else if (_isLoading)
+            Expanded(child: Center(child: CircularProgressIndicator()))
           else
             Expanded(
               child: SingleChildScrollView(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../domain/entities/monitor_settings.dart';
 import '../../../domain/repositories/settings_repository.dart';
+import '../activity_error_view.dart';
 
 class ChromeDomainSettings extends StatelessWidget {
   final AppMonitorSetting app;
@@ -55,13 +56,14 @@ class ChromeDomainSettings extends StatelessWidget {
             (domain) => ListTile(
               title: Text(
                 domain,
-                style: TextStyle(
-                  color: Colors.grey.shade800,
-                ),
+                style: TextStyle(color: Colors.grey.shade800),
               ),
               trailing: IconButton(
                 icon: Icon(Icons.delete, color: Colors.red.shade300),
-                onPressed: () => _removeDomain(domain),
+                onPressed: () => ErrorNotificationService.run(
+                  context,
+                  () => _removeDomain(domain),
+                ),
               ),
             ),
           ),

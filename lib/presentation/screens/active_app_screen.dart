@@ -5,6 +5,8 @@ import '../../domain/entities/app_activity.dart';
 import '../widgets/activity_display.dart';
 import '../screens/settings_screen.dart';
 import '../screens/work_duration_report_screen.dart';
+import '../../domain/entities/activity_error.dart';
+import '../widgets/activity_error_view.dart';
 
 class ActiveAppScreen extends StatefulWidget {
   final ActivityService activityService;
@@ -19,6 +21,8 @@ class ActiveAppScreen extends StatefulWidget {
 class _ActiveAppScreenState extends State<ActiveAppScreen> {
   AppActivity? _currentActivity;
   Timer? _timer;
+  ActivityError? _error;
+  bool _isPolling = false;
 
   @override
   void initState() {
@@ -35,11 +39,30 @@ class _ActiveAppScreenState extends State<ActiveAppScreen> {
   void _startMonitoring() {
     // 2秒ごとにアクティビティを取得
     _timer = Timer.periodic(const Duration(seconds: 2), (timer) async {
+      await _poll();
+    });
+  }
+
+  Future<void> _poll() async {
+    if (_isPolling) return;
+    _isPolling = true;
+    try {
       final activity = await widget.activityService.getCurrentActivity();
+      if (activity.chromeUrlError != null) {
+        ErrorNotificationService.logError(activity.chromeUrlError!);
+      }
+      if (!mounted) return;
       setState(() {
         _currentActivity = activity;
+        _error = null;
       });
-    });
+    } on ActivityError catch (error, stack) {
+      ErrorNotificationService.logError(error, stack);
+      if (!mounted) return;
+      setState(() => _error = error);
+    } finally {
+      _isPolling = false;
+    }
   }
 
   @override
@@ -78,9 +101,29 @@ class _ActiveAppScreenState extends State<ActiveAppScreen> {
         ],
       ),
       body: Center(
-        child: _currentActivity == null
-            ? CircularProgressIndicator()
-            : ActivityDisplay(activity: _currentActivity!),
+        child: _error != null
+            ? Column(children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 24),
+                  child: Text('情報を取得できませんでした。次の更新時に再試行します。'),
+                ),
+                Expanded(child: ActivityErrorView(error: _error!, onRetry: _poll)),
+              ])
+            : _currentActivity == null
+                ? CircularProgressIndicator()
+                : _currentActivity!.chromeUrlError != null
+                    ? Column(children: [
+                        Expanded(
+                          child: ActivityErrorView(
+                            error: _currentActivity!.chromeUrlError!,
+                            onRetry: _poll,
+                          ),
+                        ),
+                        Expanded(
+                          child: ActivityDisplay(activity: _currentActivity!),
+                        ),
+                      ])
+                    : ActivityDisplay(activity: _currentActivity!),
       ),
     );
   }

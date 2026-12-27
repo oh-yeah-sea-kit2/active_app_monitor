@@ -1,33 +1,26 @@
 import 'package:flutter/services.dart';
+import '../errors/activity_error_handler.dart';
 
 class PlatformChannelDataSource {
-  static const platform =
-      MethodChannel('com.oh-yeah-sea-kit2.activeAppMonitor');
+  static const platform = MethodChannel(
+    'com.oh-yeah-sea-kit2.activeAppMonitor',
+  );
 
-  Future<String> getActiveApp() async {
-    try {
-      final result = await platform.invokeMethod('getActiveApp');
-      return result ?? 'Unknown';
-    } on PlatformException catch (e) {
-      return "Failed to get active app: ${e.message}";
-    }
-  }
+  Future<String> getActiveApp() =>
+      withActivityErrors('アクティブなアプリを取得できませんでした。', () async {
+        final result = await platform.invokeMethod('getActiveApp');
+        return result ?? 'Unknown';
+      });
 
-  Future<String> getChromeURL() async {
-    try {
-      final result = await platform.invokeMethod('getChromeURL');
-      return result ?? 'Not active';
-    } on PlatformException catch (e) {
-      return "Failed to get Chrome URL: ${e.message}";
-    }
-  }
+  Future<String> getChromeURL() =>
+      withActivityErrors('ChromeのURLを取得できませんでした。', () async {
+        final result = await platform.invokeMethod('getChromeURL');
+        return result ?? 'Not active';
+      });
 
-  Future<double> getLastActivity() async {
-    try {
-      final result = await platform.invokeMethod('getLastActivity');
-      return (result as double?) ?? 0.0;
-    } on PlatformException {
-      return 0.0;
-    }
-  }
+  Future<double> getLastActivity() =>
+      withActivityErrors('最後の操作時刻を取得できませんでした。', () async {
+        final result = await platform.invokeMethod('getLastActivity');
+        return (result as double?) ?? 0.0;
+      });
 }
